@@ -1,0 +1,49 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15
+    container_name: cyber_logging_db
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: adminpassword
+      POSTGRES_DB: cyber_logging
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: always
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: cyber_logging_api
+    ports:
+      - "3001:3001"
+    environment:
+      - DATABASE_URL=postgresql://admin:adminpassword@postgres:5432/cyber_logging
+      - JWT_SECRET=supersecretjwtkey_replace_in_prod
+      - MASTER_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef # 64 hex chars for AES-256
+    depends_on:
+      - postgres
+    restart: always
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: cyber_logging_ui
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+    restart: always
+    # We use nginx in production build for frontend usually, or just vite dev server mapped out.
+    # For dev, we can override command.
+
+volumes:
+  pgdata:

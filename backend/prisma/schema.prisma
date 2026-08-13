@@ -1,0 +1,177 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "linux-musl"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String   @id @default(uuid())
+  username      String   @unique
+  password_hash String
+  role          Role     @default(READ_ONLY)
+}
+
+enum Role {
+  ADMIN
+  READ_ONLY
+}
+
+model Secret {
+  id              String   @id @default(uuid())
+  name            String   @unique
+  encrypted_value String
+}
+
+model System {
+  id                        String                     @id @default(uuid())
+  cmdb_system_id            String?                    @unique
+  name                      String                     @unique
+  is_saas                   Boolean                    @default(false)
+  accepted_delay_seconds    Int                        @default(86400)
+  expected_coverage_percent Float                      @default(100)
+  assets                    Asset[]
+  snapshots                 SystemComplianceSnapshot[]
+  expected_platforms        SystemExpectedPlatform[]
+  ocsf_alignments           SystemOcsfAlignment[]
+  detection_rules           DetectionRule[]
+}
+
+model SystemComplianceSnapshot {
+  id                        String   @id @default(uuid())
+  system_id                 String
+  system                    System   @relation(fields: [system_id], references: [id])
+  date                      DateTime
+  is_compliant              Boolean
+  total_assets              Int
+  failing_coverage_count    Int
+  failing_timeliness_count  Int
+  compliance_score_percent  Float
+  platform_snapshots        PlatformComplianceSnapshot[]
+
+  @@unique([system_id, date])
+}
+
+model Asset {
+  id                 String             @id @default(uuid())
+  hostname           String
+  system_id          String
+  system             System             @relation(fields: [system_id], references: [id])
+  telemetry          TelemetryStatus[]
+}
+
+model CyberCriticalDataSource {
+  id                String             @id @default(uuid())
+  name              String             @unique
+  description       String?
+  ocsf_data_type_id String?
+  ocsf_data_type    OCSFDataType?      @relation(fields: [ocsf_data_type_id], references: [id])
+  telemetry         TelemetryStatus[]
+}
+
+model OCSFDataType {
+  id          String                    @id @default(uuid())
+  name        String                    @unique
+  data_sources CyberCriticalDataSource[]
+}
+
+model Platform {
+  id                 String                       @id @default(uuid())
+  name               String                       @unique
+  telemetry          TelemetryStatus[]
+  expected_by_system SystemExpectedPlatform[]
+  snapshots          PlatformComplianceSnapshot[]
+  detection_rules    DetectionRule[]
+}
+
+model TelemetryStatus {
+  id                       String                  @id @default(uuid())
+  asset_id                 String
+  asset                    Asset                   @relation(fields: [asset_id], references: [id])
+  ccds_id                  String
+  ccds                     CyberCriticalDataSource @relation(fields: [ccds_id], references: [id])
+  platform_id              String
+  platform                 Platform                @relation(fields: [platform_id], references: [id])
+  actual_log_count         Int                     @default(0)
+  timeliness_delay_seconds Int                     @default(0)
+  last_updated             DateTime                @default(now())
+
+  @@unique([asset_id, ccds_id, platform_id])
+}
+
+model SystemExpectedPlatform {
+  id          String   @id @default(uuid())
+  system_id   String
+  system      System   @relation(fields: [system_id], references: [id])
+  platform_id String
+  platform    Platform @relation(fields: [platform_id], references: [id])
+
+  @@unique([system_id, platform_id])
+}
+
+model OCSFEventClass {
+  id          String                  @id @default(uuid())
+  name        String                  @unique
+  description String?
+  systems     SystemOcsfAlignment[]
+  detection_rules DetectionRule[]
+  associated_techniques MitreTechnique[]
+}
+
+model SystemOcsfAlignment {
+  id             String         @id @default(uuid())
+  system_id      String
+  system         System         @relation(fields: [system_id], references: [id])
+  ocsf_class_id  String
+  ocsf_class     OCSFEventClass @relation(fields: [ocsf_class_id], references: [id])
+
+  @@unique([system_id, ocsf_class_id])
+}
+
+model PlatformComplianceSnapshot {
+  id                 String                   @id @default(uuid())
+  system_snapshot_id String
+  system_snapshot    SystemComplianceSnapshot @relation(fields: [system_snapshot_id], references: [id], onDelete: Cascade)
+  platform_id        String
+  platform           Platform                 @relation(fields: [platform_id], references: [id])
+  score_percent      Float
+
+  @@unique([system_snapshot_id, platform_id])
+}
+
+model MitreTactic {
+  id          String           @id @default(uuid())
+  tactic_id   String           @unique
+  name        String
+  description String?
+  techniques  MitreTechnique[]
+}
+
+model MitreTechnique {
+  id          String          @id @default(uuid())
+  tactic_id   String
+  tactic      MitreTactic     @relation(fields: [tactic_id], references: [id])
+  technique_id String         @unique
+  name        String
+  description String?
+  associated_ocsf_class_id String?
+  associated_ocsf_class OCSFEventClass? @relation(fields: [associated_ocsf_class_id], references: [id])
+  rules       DetectionRule[]
+}
+
+model DetectionRule {
+  id             String         @id @default(uuid())
+  name           String
+  description    String?
+  technique_id   String
+  technique      MitreTechnique @relation(fields: [technique_id], references: [id])
+  platform_id    String
+  platform       Platform       @relation(fields: [platform_id], references: [id])
+  system_id      String?
+  system         System?        @relation(fields: [system_id], references: [id])
+  ocsf_class_id  String?
+  ocsf_class     OCSFEventClass? @relation(fields: [ocsf_class_id], references: [id])
+}
